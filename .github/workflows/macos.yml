@@ -1,0 +1,15 @@
+name: Check hosted macOS toolchain
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check architecture, SDK and Swift
+        run: |
+          test "$(uname -m)" = arm64
+          xcrun --sdk macosx --show-sdk-version
+          swift --version

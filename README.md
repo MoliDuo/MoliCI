@@ -1,26 +1,26 @@
 # MoliCI
 
-MoliDuo 的集中 CI。业务仓库保持私有，检查、自动合并和镜像构建都由本仓库的 [ci 工作流](https://github.com/MoliDuo/MoliCI/actions/workflows/queue.yml) 执行。流程在私有 GHCR 镜像和提交状态处结束。
+MoliDuo 的集中 CI。业务仓库保持私有，检查、自动合并和镜像构建都由本仓库的 [ci 工作流](https://github.com/MoliDuo/MoliCI/actions/workflows/queue.yml) 执行。服务通过后输出私有 GHCR 镜像。客户端和规范库通过后回写主分支状态。
 
 ## 开发者怎么用
 
 从 GitHub 最新的 `main` 创建新分支，正常推送即可。分支名无需特定前缀。**推送新分支就表示准备自动合并**。暂存工作时把最新提交标题写成 `WIP: ...`。已经有 PR 时，请把 PR 改成草稿或在 PR 标题前写 `WIP:`。
 
 ```sh
-# 在业务仓库中执行，github 指向 GitHub。直接从 GitHub 克隆时通常用 origin。
-git fetch github main
-git switch -c fix/example github/main
+# 在业务仓库中执行，origin 指向 GitHub。
+git fetch origin main
+git switch -c fix/example origin/main
 # 提交后
-git push -u github HEAD
+git push -u origin HEAD
 ```
 
 1. 业务仓库的 `Notify MoliCI` 在推送后立即请求 MoliCI 检查该项目。它不拉代码或执行测试。GitHub 分配运行器和同一项目的队列可能带来等待。另有每小时一次的漏报补查。每个项目一次处理一个 PR，不同项目可以并行。发现新分支时用最新提交的标题和正文开 PR。已有 PR 会保留人工编辑的标题和描述。
-2. 在私有 PR 查看 `MoliCI / ci-gate`。检查使用 GitHub 生成的临时合并提交，先核对它的两个父提交，再执行历史密钥扫描、更新日志校验、`npm ci` 和 `npm run check`。
+2. 在私有 PR 查看 `MoliCI / ci-gate`。检查使用 GitHub 生成的临时合并提交，先核对它的两个父提交，再执行历史密钥扫描、更新日志校验和对应平台的检查。
 3. 检查通过后，独立任务重新读取 PR、审查意见、基线和文件树，按受测分支提交号发起 squash merge。GitHub 的合并接口锁定分支头。基线在请求期间仍可能被其他写入改变，合并后再核对父提交和文件树，发现不一致会阻止发布。请避免手工改写 `main`。
 4. 合并后重新拉取准确的 `main` 提交，重复检查，构建并验证生产镜像。MoliCashier 还要验证前端包体积、数据库迁移、对象存储、`/healthz` 版本和浏览器冒烟测试。通过后直接推送这一份镜像，标签为完整的合并提交号。
 5. 在私有合并提交查看 `MoliCI / image`。成功状态中记录 `ghcr.io/moliduo/项目镜像名@sha256:...`。发布失败时合并已完成，修复后可重新验证。首次发布时的空镜像 `visibility-check` 仅用来验证包的可见性。
 
-接入时已有的分支名一直排除。已关闭未合并的 PR 不会被重新打开。只处理同仓库、目标为 `main` 的非草稿 PR。自动排除 Dependabot、Renovate、GitHub 合并队列分支和其他机器人创建的 PR。修改业务仓库 `.github/workflows` 的 PR 需要人工处理。唯一例外是接入分支仅新增与 MoliCI 模板逐字节相同的通知文件。请用新分支开展下一项工作。
+接入时已有的分支名一直排除。已关闭未合并的 PR 不会被重新打开。只处理同仓库、目标为 `main` 的非草稿 PR。自动排除 Dependabot、Renovate、GitHub 合并队列分支和其他机器人创建的 PR。修改业务仓库 `.github/workflows` 的 PR 需要人工处理。例外仅限接入分支新增与模板逐字节匹配的通知文件，或签名接入分支仅新增本仓库单独核准摘要的发布工作流。请用新分支开展下一项工作。
 
 ## 接入一个项目
 
@@ -34,7 +34,11 @@ git push -u github HEAD
 
 已存在但内容不同的通知文件不会被自动覆盖。同名分支保留给接入流程。重复同步不会重算存量分支清单。移除项目时从清单中删除其名字，并撤销其仓库密钥和通知文件。正在运行的任务需单独取消。移除项目后应轮换共享令牌。
 
-通用模板面向含有 `.nvmrc`、`package-lock.json`、`npm run check` 和 `Dockerfile` 的项目。镜像构建接收 `VERSION` 参数。若仓库提供 `scripts/ci/smoke.sh`，则用 Bash 调用它，两个参数分别是本地镜像名和提交号。含有 `changelog.json` 的项目会校验格式及用户可见变更。其他技术栈、专用数据库或额外测试应先补齐对应模板。接入流程不会关闭项目中原有的工作流。
+通用模板面向含有 `.nvmrc`、`package-lock.json`、`npm run check` 和 `Dockerfile` 的项目。镜像构建接收 `VERSION` 参数。新服务应提供 `scripts/ci/smoke.sh`，由 Bash 调用，两个参数分别是本地镜像名和提交号。已迁移的服务复用私有仓库中原有的镜像验证命令，无需连接旧平台。含有 `changelog.json` 的项目会校验格式及用户可见变更。其他技术栈、专用数据库或额外测试应先补齐对应模板。接入流程不会关闭项目中原有的工作流。
+
+## 客户端和规范库
+
+MoliMac、MoliSwitch 在 Apple 芯片的托管机上运行 Swift 检查并验证临时签名包。CashierHelper 在 Linux 上测试发布工具，运行 Gradle 单元测试、lint 和未签名构建。MoliSpec 运行工具和设计资产检查。这四个项目均以 `MoliCI / main` 回报合并后检查结果，不推送容器。客户端正式签名在各自的私有仓库执行，仅在主分支对应提交通过后进行。手动运行客户端 Signed release 仅演练签名。
 
 ## 手动触发与重试
 
