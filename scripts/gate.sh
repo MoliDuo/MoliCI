@@ -33,8 +33,26 @@ case "$IMAGE_NAME" in
     export ANDROID_HOME="$RUNNER_TEMP/android-sdk" ANDROID_SDK_ROOT="$RUNNER_TEMP/android-sdk"
     scripts/install-android-sdk.sh
     stage 'Test, lint and assemble Android'
-    ./gradlew --stacktrace testDebugUnitTest lintDebug assembleRelease
-    exit 0 ;;
+    log="$RUNNER_TEMP/android-build.log"
+    for attempt in 1 2 3; do
+      if ./gradlew --stacktrace testDebugUnitTest lintDebug assembleRelease >"$log" 2>&1; then
+        exit 0
+      fi
+      if grep -Eqi 'Could not (resolve|GET|HEAD|download)|timed out|HTTP (403|429|5..)|UnknownHostException|IOException: Server returned' "$log"; then
+        stage 'Android dependency download failed'
+        sleep "$((attempt*10))"
+        continue
+      fi
+      if grep -Fq 'SDK location' "$log"; then stage 'SDK location error'
+      elif grep -Fq 'Plugin [' "$log"; then stage 'Plugin resolution error'
+      elif grep -Fq 'failed for task' "$log"; then stage 'Gradle task failed'
+      elif grep -Fq 'daemon disappeared' "$log"; then stage 'Gradle daemon exited'
+      elif grep -Fq 'verification' "$log"; then stage 'Dependency verification error'
+      elif grep -Fq 'Downloading' "$log"; then stage 'Gradle bootstrap failed'
+      else stage 'Gradle configuration failed'; fi
+      exit 1
+    done
+    exit 1 ;;
   moli-spec)
     stage 'Verify standards and shared tooling'
     python3 -c "import yaml" || python3 -m pip install PyYAML==6.0.3

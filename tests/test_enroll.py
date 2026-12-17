@@ -107,3 +107,15 @@ class Registration(unittest.TestCase):
             git("commit", "--amend", "--no-edit", "-a")
             with self.assertRaises(RuntimeError):
                 control.verify_workflows(pr, "HEAD")
+
+    def test_release_workflow_requires_exact_preapproved_bytes_and_repo(self):
+        import hashlib
+        pr = {"base": {"sha": "a"}, "head": {"ref": control.RELEASE_BRANCH}}
+        with patch.object(control, "git", side_effect=["file", "A\t" + control.RELEASE_FILE,
+                                                      "100644 blob hash"]*2), \
+                patch.object(control.subprocess, "check_output", return_value=b"safe"), \
+                patch.dict(control.APPROVED, {control.REPO: hashlib.sha256(b"safe").hexdigest()}):
+            control.verify_workflows(pr, "b")
+            control.APPROVED[control.REPO] = "bad"
+            with self.assertRaises(RuntimeError):
+                control.verify_workflows(pr, "b")

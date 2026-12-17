@@ -15,6 +15,13 @@ ENV = os.environ
 REPO = ENV.get("SOURCE_REPO", "")
 SOURCE = "source"
 INSTALL_BRANCH = "ci/install-molici-notify"
+RELEASE_BRANCH = "ci/install-signed-release"
+RELEASE_FILE = ".github/workflows/release.yml"
+APPROVED = {
+    "MoliDuo/MoliMac": "ba0df447eef7b9b81d494cf0b90edb908e26e338fbcac7921cdd62641452f769",
+    "MoliDuo/MoliSwitch": "05de000b38032d8913bbf9de2b50715e832ca435ab5d715ee88d71b41b264624",
+    "MoliDuo/CashierHelper": "fc9c9a65111053fd03bc6fd08f9a0daed275cc288f0c0d658027e86c2bb2c815"
+}
 NOTIFY = ".github/workflows/notify.yml"
 GATE = "MoliCI / ci-gate"
 VERIFY_ONLY = REPO in {"MoliDuo/" + name for name in ("MoliMac", "MoliSwitch", "MoliSpec", "CashierHelper")}
@@ -134,7 +141,7 @@ def plan():
         if not retry and previous and key in (previous["description"] or "") and previous["state"] != "pending":
             continue
         report(head, GATE, "pending", "Checking " + key)
-        if pr["head"]["ref"] == INSTALL_BRANCH:
+        if pr["head"]["ref"] in (INSTALL_BRANCH, RELEASE_BRANCH):
             output(install="true")
         output(mode="check", ticket=key)
         return
@@ -156,6 +163,14 @@ def notification():
 def verify_workflows(pr, sha):
     base = pr["base"]["sha"]
     changes = git("diff", "--no-renames", "--name-only", base, sha, "--", ".github/workflows")
+    if pr["head"]["ref"] == RELEASE_BRANCH:
+        if (REPO not in APPROVED or git("diff", "--no-renames", "--name-status", base, sha) != "A\t" + RELEASE_FILE
+                or not git("ls-tree", sha, "--", RELEASE_FILE).startswith("100644 blob ")):
+            raise RuntimeError("Unexpected release installation diff")
+        blob = subprocess.check_output(["git", "-C", SOURCE, "show", sha + ":" + RELEASE_FILE])
+        if hashlib.sha256(blob).hexdigest() != APPROVED[REPO]:
+            raise RuntimeError("Unreviewed release workflow")
+        return
     if pr["head"]["ref"] != INSTALL_BRANCH:
         if changes:
             raise RuntimeError("Workflow changes require manual review")
