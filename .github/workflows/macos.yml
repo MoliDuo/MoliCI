@@ -1,15 +1,20 @@
 name: Check hosted macOS toolchain
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        options: [macos-26, macos-26-intel, macos-latest]
+        required: true
 permissions: {}
 jobs:
   check:
     if: github.ref == 'refs/heads/main'
-    runs-on: macos-latest
+    runs-on: ${{ inputs.platform == 'macos-26-intel' && 'macos-26-intel' || inputs.platform == 'macos-latest' && 'macos-latest' || 'macos-26' }}
     timeout-minutes: 5
     steps:
       - name: Check architecture, SDK and Swift
         run: |
-          test "$(uname -m)" = arm64
+          uname -m
           xcrun --sdk macosx --show-sdk-version
           swift --version

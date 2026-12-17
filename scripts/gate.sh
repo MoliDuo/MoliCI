@@ -8,8 +8,13 @@ unset GITHUB_STEP_SUMMARY GITHUB_OUTPUT GITHUB_PATH GITHUB_ENV
 cd source
 stage 'Scan history'
 if [[ $RUNNER_OS == macOS ]]; then
-  curl -fsSL --retry 3 -o "$RUNNER_TEMP/scan.tgz" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_arm64.tar.gz
-  echo "b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5  $RUNNER_TEMP/scan.tgz" | shasum -a 256 -c -
+  case $(uname -m) in
+    arm64) arch=arm64; checksum=b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5 ;;
+    x86_64) arch=x64; checksum=dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709 ;;
+    *) exit 1 ;;
+  esac
+  curl -fsSL --retry 3 -o "$RUNNER_TEMP/scan.tgz" "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_$arch.tar.gz"
+  echo "$checksum  $RUNNER_TEMP/scan.tgz" | shasum -a 256 -c -
   tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/scan.tgz" gitleaks
   "$RUNNER_TEMP/gitleaks" git . --redact --no-banner
 else
