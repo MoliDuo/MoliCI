@@ -18,8 +18,8 @@ INSTALL_BRANCH = "ci/install-molici-notify"
 RELEASE_BRANCH = "ci/install-signed-release"
 RELEASE_FILE = ".github/workflows/release.yml"
 APPROVED = {
-    "MoliDuo/MoliMac": "ba0df447eef7b9b81d494cf0b90edb908e26e338fbcac7921cdd62641452f769",
-    "MoliDuo/MoliSwitch": "05de000b38032d8913bbf9de2b50715e832ca435ab5d715ee88d71b41b264624",
+    "MoliDuo/MoliMac": "2ed4152aae3dbfe7c686ea8ee81d83f04c5ef4629d219690c1b5510a368efe01",
+    "MoliDuo/MoliSwitch": "9af167ac7d89d2fdff48d6a35f2c2c26ca14e86bd5b525d633e74d7c91ddd0be",
     "MoliDuo/CashierHelper": "fc9c9a65111053fd03bc6fd08f9a0daed275cc288f0c0d658027e86c2bb2c815"
 }
 NOTIFY = ".github/workflows/notify.yml"
@@ -163,25 +163,27 @@ def notification():
 def verify_workflows(pr, sha):
     base = pr["base"]["sha"]
     changes = git("diff", "--no-renames", "--name-only", base, sha, "--", ".github/workflows")
-    if pr["head"]["ref"] == RELEASE_BRANCH:
-        if (REPO not in APPROVED or git("diff", "--no-renames", "--name-status", base, sha) != "A\t" + RELEASE_FILE
-                or not git("ls-tree", sha, "--", RELEASE_FILE).startswith("100644 blob ")):
-            raise RuntimeError("Unexpected release installation diff")
-        blob = subprocess.check_output(["git", "-C", SOURCE, "show", sha + ":" + RELEASE_FILE])
-        if hashlib.sha256(blob).hexdigest() != APPROVED[REPO]:
-            raise RuntimeError("Unreviewed release workflow")
-        return
-    if pr["head"]["ref"] != INSTALL_BRANCH:
+    branch = pr["head"]["ref"]
+    if branch not in (INSTALL_BRANCH, RELEASE_BRANCH):
         if changes:
             raise RuntimeError("Workflow changes require manual review")
         return
-    # Only the exact central template may be added, with no other changes.
-    if (git("diff", "--no-renames", "--name-status", base, sha) != "A\t" + NOTIFY
-            or not git("ls-tree", sha, "--", NOTIFY).startswith("100644 blob ")):
+    expected = [NOTIFY] if branch == INSTALL_BRANCH else []
+    if branch == RELEASE_BRANCH or RELEASE_FILE in changes.splitlines():
+        if REPO not in APPROVED:
+            raise RuntimeError("Release workflow not approved")
+        expected.append(RELEASE_FILE)
+    diff = git("diff", "--no-renames", "--name-status", base, sha)
+    if diff.splitlines() != ["A\t" + path for path in expected]:
         raise RuntimeError("Unexpected installation diff")
-    blob = subprocess.check_output(["git", "-C", SOURCE, "show", sha + ":" + NOTIFY])
-    if blob != notification():
-        raise RuntimeError("Unexpected notification workflow")
+    for path in expected:
+        if not git("ls-tree", sha, "--", path).startswith("100644 blob "):
+            raise RuntimeError("Expected a regular file")
+        blob = subprocess.check_output(["git", "-C", SOURCE, "show", sha + ":" + path])
+        if path == NOTIFY and blob != notification():
+            raise RuntimeError("Unexpected notification workflow")
+        if path == RELEASE_FILE and hashlib.sha256(blob).hexdigest() != APPROVED[REPO]:
+            raise RuntimeError("Unreviewed release workflow")
 
 
 def prepare():

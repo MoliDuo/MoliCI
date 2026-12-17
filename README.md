@@ -20,7 +20,7 @@ git push -u origin HEAD
 4. 合并后重新拉取准确的 `main` 提交，重复检查，构建并验证生产镜像。MoliCashier 还要验证前端包体积、数据库迁移、对象存储、`/healthz` 版本和浏览器冒烟测试。通过后直接推送这一份镜像，标签为完整的合并提交号。
 5. 在私有合并提交查看 `MoliCI / image`。成功状态中记录 `ghcr.io/moliduo/项目镜像名@sha256:...`。发布失败时合并已完成，修复后可重新验证。首次发布时的空镜像 `visibility-check` 仅用来验证包的可见性。
 
-接入时已有的分支名一直排除。已关闭未合并的 PR 不会被重新打开。只处理同仓库、目标为 `main` 的非草稿 PR。自动排除 Dependabot、Renovate、GitHub 合并队列分支和其他机器人创建的 PR。修改业务仓库 `.github/workflows` 的 PR 需要人工处理。例外仅限接入分支新增与模板逐字节匹配的通知文件，或签名接入分支仅新增本仓库单独核准摘要的发布工作流。请用新分支开展下一项工作。
+接入时已有的分支名一直排除。已关闭未合并的 PR 不会被重新打开。只处理同仓库、目标为 `main` 的非草稿 PR。自动排除 Dependabot、Renovate、GitHub 合并队列分支和其他机器人创建的 PR。修改业务仓库 `.github/workflows` 的 PR 需要人工处理。例外仅限接入分支新增与模板逐字节匹配的通知文件，和按项目核准摘要的签名发布文件。签名流程也可以单独接入。请用新分支开展下一项工作。
 
 ## 接入一个项目
 
@@ -38,7 +38,7 @@ git push -u origin HEAD
 
 ## 客户端和规范库
 
-MoliMac、MoliSwitch 在 Apple 芯片的托管机上运行 Swift 检查并验证临时签名包。CashierHelper 在 Linux 上测试发布工具，运行 Gradle 单元测试、lint 和未签名构建。MoliSpec 运行工具和设计资产检查。这四个项目均以 `MoliCI / main` 回报合并后检查结果，不推送容器。客户端正式签名在各自的私有仓库执行，仅在主分支对应提交通过后进行。手动运行客户端 Signed release 仅演练签名。
+MoliMac、MoliSwitch 在 macOS 26 托管机上运行 Swift 检查并验证临时签名包。CashierHelper 在 Linux 上测试发布工具，运行 Gradle 单元测试、lint 和未签名构建。MoliSpec 运行工具和设计资产检查。这四个项目均以 `MoliCI / main` 回报合并后检查结果，不推送容器。客户端正式签名在各自的私有仓库执行，仅在主分支对应提交通过后进行。手动运行客户端 Signed release 仅演练签名。
 
 ## 手动触发与重试
 
