@@ -87,3 +87,54 @@ class Pipeline(unittest.TestCase):
         api.return_value = [{"merged_at": None}]
         self.assertIsNone(ci.open_branch(dict(name="abc", commit=dict(sha="b"))))
         self.assertEqual(api.call_count, 1)
+
+    @patch.object(ci, "output")
+    @patch.object(ci, "report")
+    @patch.object(ci, "api")
+    def test_empty_queue_ignores_existing_work(self, api, report, output):
+        os.environ["IGNORED"] = '["' + hashlib.sha256(b"old").hexdigest() + '"]'
+        api.side_effect = [dict(private=True, default_branch="main", full_name=ci.REPO),
+                           {"object": {"sha": "a"}}, [], [{"name": "old"}, {"name": "main"}]]
+        ci.plan()
+        report.assert_not_called()
+        output.assert_not_called()
+
+    @patch.object(ci, "output")
+    @patch.object(ci, "report")
+    @patch.object(ci, "api")
+    def test_retry_requires_new_input_or_explicit_request(self, api, report, output):
+        for retry in ("false", "true"):
+            os.environ["RETRY"] = retry
+            api.side_effect = [dict(private=True, default_branch="main", full_name=ci.REPO),
+                               {"object": {"sha": "a"}}, [self.pr], [{"name": "abc"}],
+                               [dict(context=ci.GATE, state="failure", description=ci.ticket(self.pr))]]
+            ci.plan()
+            if retry == "false":
+                report.assert_not_called()
+                output.assert_not_called()
+        output.assert_called_once_with(mode="check", ticket=ci.ticket(self.pr))
+        self.assertEqual(report.call_args.args[2], "pending")
+
+    @patch.object(ci, "api")
+    def test_open_pr_from_new_branch(self, api):
+        branch = {"name": "topic", "commit": {"sha": "b"}}
+        api.side_effect = [[], {"author": None, "committer": None, "commit": {"message": "docs: verify\n\nSummary"}},
+                           {"ahead_by": 1}, self.pr]
+        self.assertEqual(ci.open_branch(branch), self.pr)
+        api.assert_called_with("pulls", "POST", head="topic", base="main",
+                               title="docs: verify", body="Summary")
+
+    @patch.object(ci, "report")
+    @patch.object(ci, "api")
+    def test_record_matches_main_and_requires_digest(self, api, report):
+        api.return_value = {"object": {"sha": "a"}}
+        os.environ.update(RESULT="success", DIGEST="", IMAGE_NAME="example", TICKET=ci.fingerprint("b"))
+        with self.assertRaises(RuntimeError):
+            ci.record()
+        report.assert_not_called()
+        os.environ["TICKET"] = ci.fingerprint("a")
+        ci.record()
+        self.assertEqual(report.call_args.args[2], "failure")
+        os.environ["DIGEST"] = "sha256:" + "8" * 64
+        ci.record()
+        report.assert_called_with("a", ci.IMAGE, "success", "ghcr.io/moliduo/example@" + os.environ["DIGEST"])
