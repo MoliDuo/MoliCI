@@ -1,0 +1,201 @@
+name: Project pipeline
+on:
+  workflow_call:
+    inputs:
+      name:
+        type: string
+        required: true
+      image:
+        type: string
+        required: true
+      ignored:
+        type: string
+        required: true
+      selected:
+        type: string
+      retry:
+        type: boolean
+      release:
+        type: boolean
+
+env:
+  SOURCE_REPO: MoliDuo/${{ inputs.name }}
+  IGNORED: ${{ inputs.ignored }}
+  IMAGE_NAME: ${{ inputs.image }}
+  APP_SLUG: ${{ vars.APP_SLUG }}
+
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ inputs.name }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: >-
+      github.repository == 'MoliDuo/MoliCI' && github.ref == 'refs/heads/main' &&
+      (inputs.name == inputs.selected || (!inputs.selected && !inputs.release && !inputs.retry))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ci
+    outputs:
+      mode: ${{ steps.pick.outputs.mode }}
+      ticket: ${{ steps.pick.outputs.ticket }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        id: app
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: MoliDuo
+          repositories: ${{ inputs.name }}
+          permission-contents: read
+          permission-pull-requests: write
+          permission-statuses: write
+      - name: Find work and open pull requests
+        id: pick
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          RETRY: ${{ inputs.retry }}
+          RELEASE: ${{ inputs.release }}
+        run: python3 scripts/control.py plan 2>/dev/null
+
+  ci-gate:
+    needs: plan
+    if: needs.plan.outputs.mode == 'check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: ci
+    outputs:
+      tree: ${{ steps.checkout.outputs.tree }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        id: app
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: MoliDuo
+          repositories: ${{ inputs.name }}
+          permission-contents: read
+          permission-pull-requests: read
+      - name: Verify PR merge parents
+        id: checkout
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          MODE: check
+          TICKET: ${{ needs.plan.outputs.ticket }}
+        run: python3 scripts/control.py prepare 2>/dev/null
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: source/.nvmrc
+          package-manager-cache: false
+      - name: Check merged sources
+        run: bash scripts/gate.sh check
+
+  merge:
+    needs: [plan, ci-gate]
+    if: always() && needs.plan.outputs.mode == 'check' && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ci
+    outputs:
+      ticket: ${{ steps.finish.outputs.ticket }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        id: app
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: MoliDuo
+          repositories: ${{ inputs.name }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-statuses: write
+      - name: Report result and squash the verified revision
+        id: finish
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          RESULT: ${{ needs.ci-gate.result }}
+          TICKET: ${{ needs.plan.outputs.ticket }}
+          TREE: ${{ needs.ci-gate.outputs.tree }}
+        run: python3 scripts/control.py finish 2>/dev/null
+
+  image:
+    needs: [plan, merge]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      (needs.plan.outputs.mode == 'release' ||
+       (needs.merge.result == 'success' && needs.merge.outputs.ticket != ''))
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: ci
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        id: app
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: MoliDuo
+          repositories: ${{ inputs.name }}
+          permission-contents: read
+      - name: Verify main revision
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          MODE: release
+          TICKET: ${{ needs.merge.outputs.ticket || needs.plan.outputs.ticket }}
+        run: python3 scripts/control.py prepare 2>/dev/null
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: source/.nvmrc
+          package-manager-cache: false
+      - name: Full checks and production image smoke tests
+        run: bash scripts/gate.sh release
+      - name: Publish verified private image
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish.sh push
+
+  record:
+    needs: [plan, merge, image]
+    if: always() && needs.image.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        id: app
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: MoliDuo
+          repositories: ${{ inputs.name }}
+          permission-contents: read
+          permission-statuses: write
+      - name: Record image result on private commit
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          RESULT: ${{ needs.image.result }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+          TICKET: ${{ needs.merge.outputs.ticket || needs.plan.outputs.ticket }}
+        run: python3 scripts/control.py record 2>/dev/null

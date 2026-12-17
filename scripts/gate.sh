@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Only the fixed stage names go to Actions. Private output stays on the ephemeral VM.
+exec 3>&1
+exec >/dev/null 2>&1
+stage() { printf '%s\n' "$1" >&3; }
+unset GITHUB_STEP_SUMMARY GITHUB_OUTPUT GITHUB_PATH GITHUB_ENV
+cd source
+stage 'Scan history'
+docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner
+stage 'Check changelog'
+if [[ -f changelog.json || $IMAGE_NAME == moli-cashier ]]; then python3 ../scripts/changelog.py; fi
+stage 'Install dependencies'
+npm ci
+stage 'Run repository checks'
+npm run check
+if [[ $1 == check ]]; then exit 0; fi
+
+stage 'Build production image'
+export CI_NAME="ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+export COMPOSE_PROJECT_NAME="$CI_NAME" COMPOSE_FILE=compose.yaml:compose.ci.yaml
+APP_VERSION=$(git rev-parse HEAD)
+export APP_VERSION
+if [[ $IMAGE_NAME != moli-cashier ]]; then
+  docker build --build-arg "VERSION=$APP_VERSION" -t "$IMAGE_NAME:$CI_NAME" .
+  if [[ -f scripts/ci/smoke.sh ]]; then
+    stage 'Run project smoke tests'
+    bash scripts/ci/smoke.sh "$IMAGE_NAME:$CI_NAME" "$APP_VERSION"
+  fi
+  exit 0
+fi
+settings="$PWD/../scripts/test.env.example"
+compose() { docker compose --env-file "$settings" "$@"; }
+trap 'compose down -v --remove-orphans || true' EXIT
+compose build cashier
+stage 'Verify bundle budget'
+docker run --rm "moli-cashier:$CI_NAME" npm run --silent check:bundle
+stage 'Start isolated stack and verify migrations'
+docker network create server-internal-net
+compose up -d --no-build --wait --wait-timeout 240
+stage 'Verify health and revision'
+compose exec -T cashier node -e 'fetch("http://127.0.0.1:3000/healthz").then(r=>r.json()).then(b=>{if(b.ok!==true || b.version!==process.argv[1])process.exit(1)})' "$APP_VERSION"
+stage 'Run browser smoke tests'
+playwright=$(node -p 'require("./node_modules/@playwright/test/package.json").version')
+docker run --rm --name "$CI_NAME-smoke" --network "container:$CI_NAME" --ipc=host \
+  --env-file "$settings" -e SMOKE_SERVER_URL=http://127.0.0.1:3000 \
+  -v "$PWD:/work" -w /work "mcr.microsoft.com/playwright:v$playwright-noble" npm run test:smoke

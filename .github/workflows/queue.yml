@@ -1,0 +1,35 @@
+name: ci
+on:
+  schedule:
+    - cron: '4,14,24,34,44,54 * * * *'
+  workflow_dispatch:
+    inputs:
+      project:
+        description: Registered repository name (empty scans all)
+        type: string
+      retry:
+        description: Retry a failed or blocked PR of the selected project
+        type: boolean
+        default: false
+      release:
+        description: Rebuild the selected project's current main
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  packages: write
+jobs:
+  project:
+    if: github.repository == 'MoliDuo/MoliCI' && github.ref == 'refs/heads/main' && vars.PROJECTS != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        project: ${{ fromJSON(vars.PROJECTS) }}
+    uses: ./.github/workflows/ci.yml
+    with:
+      name: ${{ matrix.project.name }}
+      image: ${{ matrix.project.image }}
+      ignored: ${{ toJSON(matrix.project.ignore) }}
+      selected: ${{ inputs.project || '' }}
+      retry: ${{ inputs.retry || false }}
+      release: ${{ inputs.release || false }}
