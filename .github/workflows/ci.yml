@@ -67,7 +67,7 @@ jobs:
   ci-gate:
     needs: plan
     if: needs.plan.outputs.mode == 'check'
-    runs-on: ubuntu-latest
+    runs-on: ${{ (inputs.name == 'MoliMac' || inputs.name == 'MoliSwitch') && 'macos-26' || 'ubuntu-latest' }}
     timeout-minutes: 45
     environment: ci
     outputs:
@@ -92,7 +92,13 @@ jobs:
           MODE: check
           TICKET: ${{ needs.plan.outputs.ticket }}
         run: python3 scripts/control.py prepare 2>/dev/null
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        if: inputs.name == 'CashierHelper'
+        with:
+          distribution: temurin
+          java-version: "21"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: hashFiles('source/.nvmrc') != ''
         with:
           node-version-file: source/.nvmrc
           package-manager-cache: false
@@ -140,7 +146,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    runs-on: ubuntu-latest
+    runs-on: ${{ (inputs.name == 'MoliMac' || inputs.name == 'MoliSwitch') && 'macos-26' || 'ubuntu-latest' }}
     timeout-minutes: 60
     environment: ci
     outputs:
@@ -163,13 +169,20 @@ jobs:
           MODE: release
           TICKET: ${{ needs.merge.outputs.ticket || needs.plan.outputs.ticket }}
         run: python3 scripts/control.py prepare 2>/dev/null
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        if: inputs.name == 'CashierHelper'
+        with:
+          distribution: temurin
+          java-version: "21"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: hashFiles('source/.nvmrc') != ''
         with:
           node-version-file: source/.nvmrc
           package-manager-cache: false
       - name: Full checks and production image smoke tests
         run: bash scripts/gate.sh release
       - name: Publish verified private image
+        if: "!contains(fromJSON('[\"MoliMac\",\"MoliSwitch\",\"MoliSpec\",\"CashierHelper\"]'), inputs.name)"
         id: push
         env:
           GH_TOKEN: ${{ github.token }}

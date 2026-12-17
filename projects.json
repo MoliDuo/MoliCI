@@ -5,5 +5,9 @@
   "MoliPages",
   "MoliTask",
   "MoliTodo",
-  "MoliVeil"
+  "MoliVeil",
+  "MoliMac",
+  "MoliSwitch",
+  "CashierHelper",
+  "MoliSpec"
 ]

@@ -7,9 +7,40 @@ stage() { printf '%s\n' "$1" >&3; }
 unset GITHUB_STEP_SUMMARY GITHUB_OUTPUT GITHUB_PATH GITHUB_ENV
 cd source
 stage 'Scan history'
-docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner
+if [[ $RUNNER_OS == macOS ]]; then
+  curl -fsSL --retry 3 -o "$RUNNER_TEMP/scan.tgz" https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_arm64.tar.gz
+  echo "b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5  $RUNNER_TEMP/scan.tgz" | shasum -a 256 -c -
+  tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/scan.tgz" gitleaks
+  "$RUNNER_TEMP/gitleaks" git . --redact --no-banner
+else
+  docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner
+fi
 stage 'Check changelog'
 if [[ -f changelog.json || $IMAGE_NAME == moli-cashier ]]; then python3 ../scripts/changelog.py; fi
+case "$IMAGE_NAME" in
+  moli-mac|moli-switch)
+    export SIGN_IDENTITY=- UNIVERSAL=0
+    stage 'Run Swift checks'
+    Scripts/check.sh
+    stage 'Package and verify without release credentials'
+    Scripts/package-release.sh
+    Scripts/verify-package.sh
+    exit 0 ;;
+  cashier-helper)
+    stage 'Check Android release tools'
+    python3 scripts/test_release.py
+    stage 'Install Android SDK'
+    export ANDROID_HOME="$RUNNER_TEMP/android-sdk" ANDROID_SDK_ROOT="$RUNNER_TEMP/android-sdk"
+    scripts/install-android-sdk.sh
+    stage 'Test, lint and assemble Android'
+    ./gradlew --stacktrace testDebugUnitTest lintDebug assembleRelease
+    exit 0 ;;
+  moli-spec)
+    stage 'Verify standards and shared tooling'
+    python3 -c "import yaml" || python3 -m pip install PyYAML==6.0.3
+    ./tools/check.sh
+    exit 0 ;;
+esac
 stage 'Install dependencies'
 npm ci
 stage 'Run repository checks'

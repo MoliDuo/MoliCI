@@ -17,7 +17,8 @@ SOURCE = "source"
 INSTALL_BRANCH = "ci/install-molici-notify"
 NOTIFY = ".github/workflows/notify.yml"
 GATE = "MoliCI / ci-gate"
-IMAGE = "MoliCI / image"
+VERIFY_ONLY = REPO in {"MoliDuo/" + name for name in ("MoliMac", "MoliSwitch", "MoliSpec", "CashierHelper")}
+IMAGE = "MoliCI / main" if VERIFY_ONLY else "MoliCI / image"
 HOLD = re.compile(r"^\s*(?:\[WIP\]|WIP\b|draft\b)", re.I)
 
 
@@ -245,6 +246,10 @@ def record():
     sha = api("git/ref/heads/main")["object"]["sha"]
     if fingerprint(sha) != ENV["TICKET"]:
         raise RuntimeError("main moved")
+    if VERIFY_ONLY:
+        ok = ENV["RESULT"] == "success"
+        report(sha, IMAGE, "success" if ok else "failure", "Verified main" if ok else "Verification failed")
+        return
     digest = ENV["DIGEST"]
     if ENV["RESULT"] == "success" and re.fullmatch("sha256:[a-f0-9]{64}", digest):
         report(sha, IMAGE, "success", f"ghcr.io/moliduo/{ENV['IMAGE_NAME']}@{digest}")
