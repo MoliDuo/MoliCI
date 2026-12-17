@@ -138,3 +138,23 @@ class Pipeline(unittest.TestCase):
         os.environ["DIGEST"] = "sha256:" + "8" * 64
         ci.record()
         report.assert_called_with("a", ci.IMAGE, "success", "ghcr.io/moliduo/example@" + os.environ["DIGEST"])
+
+    @patch.object(ci.time, "sleep")
+    @patch.object(ci, "git")
+    @patch.object(ci, "api")
+    def test_refresh_stale_merge_without_accepting_changed_pr(self, api, git, sleep):
+        api.side_effect = [dict(self.pr, mergeable=None), self.pr, self.pr]
+        git.side_effect = ["a old", "a b"]
+        self.assertEqual(ci.fetch_merge(self.pr, iter(["stale", "fresh"]).__next__), "fresh")
+        self.assertEqual(sleep.call_count, 2)
+        api.side_effect = [dict(self.pr, head=dict(self.pr["head"], sha="changed"))]
+        with self.assertRaises(RuntimeError):
+            ci.fetch_merge(self.pr, self.fail)
+
+    @patch.object(ci.time, "sleep")
+    @patch.object(ci, "git", return_value="wrong b")
+    @patch.object(ci, "api")
+    def test_expired_merge_ref_fails_closed(self, api, git, sleep):
+        api.return_value = self.pr
+        with self.assertRaises(RuntimeError):
+            ci.fetch_merge(self.pr, lambda: "stale")

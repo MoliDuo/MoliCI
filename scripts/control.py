@@ -186,19 +186,37 @@ def verify_workflows(pr, sha):
             raise RuntimeError("Unreviewed release workflow")
 
 
+def fetch_merge(pr, fetch):
+    # GitHub may still advertise the previous merge ref after a push. Request
+    # recomputation via the individual PR endpoint, then verify both parents.
+    for attempt in range(6):
+        fresh = api(f"pulls/{pr['number']}")
+        if not eligible(fresh) or ticket(fresh) != ticket(pr) or fresh["mergeable"] is False:
+            raise RuntimeError("PR changed or has conflicts")
+        if fresh["mergeable"] is True:
+            sha = fetch()
+            parents = git("show", "-s", "--format=%P", sha).split()
+            if parents == [pr["base"]["sha"], pr["head"]["sha"]]:
+                return sha
+        if attempt < 5:
+            time.sleep(3)
+    raise RuntimeError("Stale test merge")
+
+
 def prepare():
     pr = current() if ENV["MODE"] == "check" else None
     ref = f"refs/pull/{pr['number']}/merge" if pr else "refs/heads/main"
     os.mkdir(SOURCE)
     git("init", "-q")
     auth = base64.b64encode(("x-access-token:" + ENV["GH_TOKEN"]).encode()).decode()
-    git("fetch", "--no-tags", f"https://github.com/{REPO}.git", ref, env=dict(
-        ENV, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="http.https://github.com/.extraheader",
-        GIT_CONFIG_VALUE_0="Authorization: Basic " + auth))
-    sha = git("rev-parse", "FETCH_HEAD")
+    def fetch():
+        git("fetch", "--no-tags", f"https://github.com/{REPO}.git", ref, env=dict(
+            ENV, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="http.https://github.com/.extraheader",
+            GIT_CONFIG_VALUE_0="Authorization: Basic " + auth))
+        return git("rev-parse", "FETCH_HEAD")
+
+    sha = fetch_merge(pr, fetch) if pr else fetch()
     if pr:
-        if git("show", "-s", "--format=%P", sha).split() != [pr["base"]["sha"], pr["head"]["sha"]]:
-            raise RuntimeError("Stale test merge")
         verify_workflows(pr, sha)
         with open("pr.json", "w") as stream:
             json.dump(pr, stream)
