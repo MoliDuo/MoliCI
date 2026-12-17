@@ -16,7 +16,13 @@ if [[ $1 == bootstrap ]] || ! gh api "orgs/MoliDuo/packages/container/$name" --s
 fi
 
 echo 'Require private package visibility' >&3
-visibility=$(gh api "orgs/MoliDuo/packages/container/$name" --jq .visibility)
+# A fresh empty probe can reach the registry before the Packages API indexes it.
+for attempt in 1 2 3 4 5; do
+  if visibility=$(gh api "orgs/MoliDuo/packages/container/$name" --jq .visibility); then
+    break
+  fi
+  sleep "$((attempt * 2))"
+done
 [[ $visibility == private ]]
 if [[ $1 == bootstrap ]]; then exit 0; fi
 echo 'Push the tested image' >&3
