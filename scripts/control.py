@@ -143,6 +143,15 @@ def git(*args, env=None):
     return subprocess.check_output(["git", "-C", SOURCE, *args], env=env, text=True).strip()
 
 
+def notification():
+    template = (Path(__file__).resolve().parents[1] / "templates/notify.yml").read_bytes()
+    if REPO == "MoliDuo/MoliDiary":
+        lines = template.splitlines(keepends=True)
+        template = b"".join(line.replace(b": [", b":\n      [").replace(b'"', b"'")
+                            if b"branches-ignore:" in line else line for line in lines)
+    return template
+
+
 def verify_workflows(pr, sha):
     base = pr["base"]["sha"]
     changes = git("diff", "--no-renames", "--name-only", base, sha, "--", ".github/workflows")
@@ -155,7 +164,7 @@ def verify_workflows(pr, sha):
             or not git("ls-tree", sha, "--", NOTIFY).startswith("100644 blob ")):
         raise RuntimeError("Unexpected installation diff")
     blob = subprocess.check_output(["git", "-C", SOURCE, "show", sha + ":" + NOTIFY])
-    if blob != (Path(__file__).resolve().parents[1] / "templates/notify.yml").read_bytes():
+    if blob != notification():
         raise RuntimeError("Unexpected notification workflow")
 
 

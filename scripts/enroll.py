@@ -99,7 +99,7 @@ def enroll():
     if not (repo["private"] and not repo["archived"] and repo["default_branch"] == "main"
             and repo["allow_squash_merge"] and repo["full_name"] == control.REPO):
         raise ValueError("Expected a private project with main and squash merges")
-    template = TEMPLATE.read_bytes()
+    template = control.notification()
     current = optional(f"contents/{WORKFLOW}?ref=main")
     if current and base64.b64decode(current["content"]) != template:
         raise ValueError("Existing workflow differs, review manually")

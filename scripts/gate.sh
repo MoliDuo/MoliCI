@@ -14,7 +14,7 @@ stage 'Install dependencies'
 npm ci
 stage 'Run repository checks'
 npm run check
-if [[ $1 == check ]]; then exit 0; fi
+if [[ $1 == check && $IMAGE_NAME == moli-cashier ]]; then exit 0; fi
 
 stage 'Build production image'
 export CI_NAME="ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
@@ -26,6 +26,13 @@ if [[ $IMAGE_NAME != moli-cashier ]]; then
   if [[ -f scripts/ci/smoke.sh ]]; then
     stage 'Run project smoke tests'
     bash scripts/ci/smoke.sh "$IMAGE_NAME:$CI_NAME" "$APP_VERSION"
+  elif [[ -f .gitea/workflows/ci.yml ]]; then
+    stage 'Run migrated image tests'
+    python3 -c "import yaml" || python3 -m pip install PyYAML==6.0.3
+    python3 ../scripts/smoke.py
+  else
+    echo 'Missing smoke tests' >&3
+    exit 1
   fi
   exit 0
 fi
