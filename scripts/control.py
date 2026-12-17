@@ -7,12 +7,15 @@ import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 ENV = os.environ
 REPO = ENV.get("SOURCE_REPO", "")
 SOURCE = "source"
+INSTALL_BRANCH = "ci/install-molici-notify"
+NOTIFY = ".github/workflows/notify.yml"
 GATE = "MoliCI / ci-gate"
 IMAGE = "MoliCI / image"
 HOLD = re.compile(r"^\s*(?:\[WIP\]|WIP\b|draft\b)", re.I)
@@ -92,8 +95,10 @@ def open_branch(branch):
     if previous and (not previous[0]["merged_at"] or previous[0]["head"]["sha"] == sha):
         return None
     commit = api(f"commits/{sha}")
-    if (commit["author"] or {}).get("type") == "Bot" or (commit["committer"] or {}).get("type") == "Bot":
-        return None
+    for account in (commit["author"], commit["committer"]):
+        if account and account["type"] == "Bot":
+            if name != INSTALL_BRANCH or account["login"] != ENV["APP_SLUG"] + "[bot]":
+                return None
     title, _, body = commit["commit"]["message"].partition("\n")
     if not title.strip() or HOLD.match(title):
         return None
@@ -128,12 +133,30 @@ def plan():
         if not retry and previous and key in (previous["description"] or "") and previous["state"] != "pending":
             continue
         report(head, GATE, "pending", "Checking " + key)
+        if pr["head"]["ref"] == INSTALL_BRANCH:
+            output(install="true")
         output(mode="check", ticket=key)
         return
 
 
 def git(*args, env=None):
     return subprocess.check_output(["git", "-C", SOURCE, *args], env=env, text=True).strip()
+
+
+def verify_workflows(pr, sha):
+    base = pr["base"]["sha"]
+    changes = git("diff", "--no-renames", "--name-only", base, sha, "--", ".github/workflows")
+    if pr["head"]["ref"] != INSTALL_BRANCH:
+        if changes:
+            raise RuntimeError("Workflow changes require manual review")
+        return
+    # Only the exact central template may be added, with no other changes.
+    if (git("diff", "--no-renames", "--name-status", base, sha) != "A\t" + NOTIFY
+            or not git("ls-tree", sha, "--", NOTIFY).startswith("100644 blob ")):
+        raise RuntimeError("Unexpected installation diff")
+    blob = subprocess.check_output(["git", "-C", SOURCE, "show", sha + ":" + NOTIFY])
+    if blob != (Path(__file__).resolve().parents[1] / "templates/notify.yml").read_bytes():
+        raise RuntimeError("Unexpected notification workflow")
 
 
 def prepare():
@@ -149,8 +172,7 @@ def prepare():
     if pr:
         if git("show", "-s", "--format=%P", sha).split() != [pr["base"]["sha"], pr["head"]["sha"]]:
             raise RuntimeError("Stale test merge")
-        if git("diff", "--name-only", pr["base"]["sha"], sha, "--", ".github/workflows"):
-            raise RuntimeError("Workflow changes require manual review")
+        verify_workflows(pr, sha)
         with open("pr.json", "w") as stream:
             json.dump(pr, stream)
     elif fingerprint(sha) != ENV["TICKET"]:

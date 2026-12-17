@@ -1,0 +1,24 @@
+name: Notify MoliCI
+on:
+  push:
+    branches-ignore: [main, "dependabot/**", "renovate/**", "gh-readonly-queue/**"]
+  pull_request:
+    types: [ready_for_review, edited, reopened]
+permissions: {}
+jobs:
+  notify:
+    if: >-
+      github.repository_owner == 'MoliDuo' && !github.event.deleted &&
+      (github.event_name == 'push' ||
+       (github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.base.ref == 'main' && !github.event.pull_request.draft))
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Request a scan of this project
+        env:
+          GH_TOKEN: ${{ secrets.MOLICI_NOTIFY }}
+          PROJECT: ${{ github.event.repository.name }}
+        run: |
+          gh api --method POST repos/MoliDuo/MoliCI/actions/workflows/queue.yml/dispatches \
+            -f ref=main -f "inputs[project]=$PROJECT"

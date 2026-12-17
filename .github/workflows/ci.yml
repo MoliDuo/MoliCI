@@ -40,6 +40,7 @@ jobs:
     environment: ci
     outputs:
       mode: ${{ steps.pick.outputs.mode }}
+      install: ${{ steps.pick.outputs.install }}
       ticket: ${{ steps.pick.outputs.ticket }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -118,6 +119,7 @@ jobs:
           owner: MoliDuo
           repositories: ${{ inputs.name }}
           permission-contents: write
+          permission-workflows: ${{ needs.plan.outputs.install == 'true' && 'write' || '' }}
           permission-pull-requests: write
           permission-statuses: write
       - name: Report result and squash the verified revision

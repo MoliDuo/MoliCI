@@ -1,7 +1,7 @@
 name: ci
 on:
   schedule:
-    - cron: '4,14,24,34,44,54 * * * *'
+    - cron: '24 * * * *'  # Recover missed notifications.
   workflow_dispatch:
     inputs:
       project:
@@ -19,13 +19,29 @@ permissions:
   contents: read
   packages: write
 jobs:
+  registry:
+    if: github.repository == 'MoliDuo/MoliCI' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      projects: ${{ steps.list.outputs.projects }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: list
+        env:
+          SELECTED: ${{ inputs.project }}
+        run: python3 scripts/enroll.py queue
   project:
+    needs: registry
+    if: needs.registry.outputs.projects != '[]'
     name: ${{ matrix.project.name }}
-    if: github.repository == 'MoliDuo/MoliCI' && github.ref == 'refs/heads/main' && vars.PROJECTS != ''
     strategy:
       fail-fast: false
       matrix:
-        project: ${{ fromJSON(vars.PROJECTS) }}
+        project: ${{ fromJSON(needs.registry.outputs.projects) }}
     uses: ./.github/workflows/ci.yml
     secrets: inherit
     with:

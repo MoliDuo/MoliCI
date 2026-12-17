@@ -1,0 +1,58 @@
+name: Sync projects
+on:
+  push:
+    branches: [main]
+    paths: [projects.json, templates/notify.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sync-projects
+  cancel-in-progress: false
+jobs:
+  registry:
+    if: github.repository == 'MoliDuo/MoliCI' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      projects: ${{ steps.list.outputs.projects }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: list
+        run: python3 scripts/enroll.py register
+  install:
+    needs: registry
+    if: needs.registry.outputs.projects != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        project: ${{ fromJSON(needs.registry.outputs.projects) }}
+    name: Install in ${{ matrix.project.name }}
+    permissions:
+      contents: write
+    environment: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        id: app
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: MoliDuo
+          repositories: ${{ matrix.project.name }}
+          permission-contents: write
+          permission-secrets: write
+          permission-workflows: write
+      - name: Install or synchronize notification
+        env:
+          SOURCE_REPO: MoliDuo/${{ matrix.project.name }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          CENTRAL_TOKEN: ${{ github.token }}
+          NOTIFY_TOKEN: ${{ secrets.MOLICI_NOTIFY }}
+        run: python3 scripts/enroll.py install 2>/dev/null
