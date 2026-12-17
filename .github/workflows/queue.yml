@@ -20,12 +20,14 @@ permissions:
   packages: write
 jobs:
   project:
+    name: ${{ matrix.project.name }}
     if: github.repository == 'MoliDuo/MoliCI' && github.ref == 'refs/heads/main' && vars.PROJECTS != ''
     strategy:
       fail-fast: false
       matrix:
         project: ${{ fromJSON(vars.PROJECTS) }}
     uses: ./.github/workflows/ci.yml
+    secrets: inherit
     with:
       name: ${{ matrix.project.name }}
       image: ${{ matrix.project.image }}
