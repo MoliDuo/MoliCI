@@ -18,8 +18,8 @@ INSTALL_BRANCH = "ci/install-molici-notify"
 RELEASE_BRANCH = "ci/install-signed-release"
 RELEASE_FILE = ".github/workflows/release.yml"
 APPROVED = {
-    "MoliDuo/MoliMac": "2ed4152aae3dbfe7c686ea8ee81d83f04c5ef4629d219690c1b5510a368efe01",
-    "MoliDuo/MoliSwitch": "9af167ac7d89d2fdff48d6a35f2c2c26ca14e86bd5b525d633e74d7c91ddd0be",
+    "MoliDuo/MoliMac": "0f53214f8ca9479e7f98189d78f6835da1aed2b36d53375a753759fd0d130fa7",
+    "MoliDuo/MoliSwitch": "8cf5ff92dde33af618fe84d3272ff7044063281f6cd513422fac736e8548a24d",
     "MoliDuo/CashierHelper": "fc9c9a65111053fd03bc6fd08f9a0daed275cc288f0c0d658027e86c2bb2c815"
 }
 NOTIFY = ".github/workflows/notify.yml"
@@ -174,7 +174,9 @@ def verify_workflows(pr, sha):
             raise RuntimeError("Release workflow not approved")
         expected.append(RELEASE_FILE)
     diff = git("diff", "--no-renames", "--name-status", base, sha)
-    if diff.splitlines() != ["A\t" + path for path in expected]:
+    install = ["A\t" + path for path in expected]
+    update = branch == RELEASE_BRANCH and diff == "M\t" + RELEASE_FILE
+    if diff.splitlines() != install and not update:
         raise RuntimeError("Unexpected installation diff")
     for path in expected:
         if not git("ls-tree", sha, "--", path).startswith("100644 blob "):
